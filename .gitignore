@@ -21,6 +21,7 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
+config.py
 
 # Virtual Environment
 venv/
@@ -32,7 +33,7 @@ venv.bak/
 uploads/
 output/
 incoming_pdfs/
-config.py
+
 test.py
 
 # Flask
