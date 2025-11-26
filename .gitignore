@@ -29,6 +29,12 @@ ENV/
 env.bak/
 venv.bak/
 
+uploads/
+output/
+incoming_pdfs/
+config.py
+test.py
+
 # Flask
 instance/
 .webassets-cache
