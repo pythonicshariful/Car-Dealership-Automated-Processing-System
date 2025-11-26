@@ -1,0 +1,18 @@
+# Google Gemini API Key
+# Get your API key from: https://makersuite.google.com/app/apikey
+GEMINI_API_KEY = "your-gemini-api-key-here"
+
+# Facebook Page Configuration
+# Get these from: https://developers.facebook.com/
+page_id = "your-facebook-page-id"
+access_token = "your-facebook-access-token"
+
+# Instagram Graph API Configuration
+# Instagram Business / Creator Account ID (ig-user-id)
+# Get this from: https://developers.facebook.com/docs/instagram-api/
+instagram_business_id = "your-instagram-business-id"
+
+# Access Token mit instagram_content_publish Berechtigung
+# You can use the same token as Facebook access_token if it has the right permissions
+instagram_access_token = "your-instagram-access-token"
+
