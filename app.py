@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import os
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import List, Tuple
+
+from flask import (
+    Flask,
+    flash,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    url_for,
+)
+from werkzeug.utils import secure_filename
+
+from extractor import (
+    DEFAULT_IMAGE_MODE,
+    OUTPUT_DIR,
+    ImageMode,
+    ensure_directories,
+    process_pdf_file,
+)
+from social_publish import upload_to_facebook, upload_to_instagram
+
+BASE_DIR = Path(__file__).parent
+UPLOAD_DIR = BASE_DIR / "uploads"
+OUTPUT_PATH = Path(OUTPUT_DIR)
+ALLOWED_EXTENSIONS = {".pdf"}
+
+ensure_directories(UPLOAD_DIR, OUTPUT_PATH)
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY", "dev-secret")
+app.config["UPLOAD_FOLDER"] = str(UPLOAD_DIR)
+
+
+def allowed_file(filename: str) -> bool:
+    return Path(filename).suffix.lower() in ALLOWED_EXTENSIONS
+
+
+def build_file_links(run_dir: Path) -> List[dict]:
+    links: List[dict] = []
+    for artifact in sorted(run_dir.glob("*")):
+        if artifact.is_file():
+            rel_path = artifact.relative_to(OUTPUT_PATH)
+            links.append(
+                {
+                    "name": artifact.name,
+                    "url": url_for("download_file", subpath=rel_path.as_posix()),
+                    "is_image": artifact.suffix.lower() in {".jpg", ".jpeg", ".png"},
+                    "folder": run_dir.name,
+                    "relative_path": rel_path.as_posix(),
+                }
+            )
+    return links
+
+
+def load_json_text(run_dir: Path) -> str | None:
+    json_path = run_dir / "vehicle_info.json"
+    if not json_path.exists():
+        return None
+    try:
+        with open(json_path, "r", encoding="utf-8") as json_file:
+            data = json.load(json_file)
+        return json.dumps(data, ensure_ascii=False, indent=2)
+    except Exception:
+        return None
+
+
+def load_vehicle_record(run_dir: Path) -> dict | None:
+    json_path = run_dir / "vehicle_info.json"
+    if not json_path.exists():
+        return None
+    try:
+        with open(json_path, "r", encoding="utf-8") as json_file:
+            return json.load(json_file)
+    except Exception:
+        return None
+
+
+def recent_runs(limit: int = 5) -> List[dict]:
+    runs = sorted(
+        [d for d in OUTPUT_PATH.glob("*") if d.is_dir()],
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )[:limit]
+    data = []
+    for run_dir in runs:
+        files = build_file_links(run_dir)
+        data.append(
+            {
+                "name": run_dir.name,
+                "files": files,
+                "images": [link for link in files if link["is_image"]],
+                "json_text": load_json_text(run_dir),
+            }
+        )
+    return data
+
+
+@app.route("/", methods=["GET", "POST"])
+def index():
+    result = None
+    if request.method == "POST":
+        pdf = request.files.get("pdf")
+        image_mode = request.form.get("image_mode", DEFAULT_IMAGE_MODE)
+        if not pdf or pdf.filename == "":
+            flash("Bitte wählen Sie eine PDF-Datei aus.")
+            return redirect(request.url)
+        if not allowed_file(pdf.filename):
+            flash("Nur PDF-Dateien werden unterstützt.")
+            return redirect(request.url)
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{timestamp}_{secure_filename(pdf.filename)}"
+        target_path = UPLOAD_DIR / filename
+        pdf.save(target_path)
+
+        run_dir = process_pdf_file(str(target_path), image_mode=image_mode)  # type: ignore[arg-type]
+        if run_dir:
+            files = build_file_links(run_dir)
+            result = {
+                "folder": run_dir.name,
+                "files": files,
+                "images": [link for link in files if link["is_image"]],
+                "json_text": load_json_text(run_dir),
+            }
+            flash("Verarbeitung abgeschlossen!")
+        else:
+            flash("Verarbeitung fehlgeschlagen. Siehe Logs für Details.", "error")
+
+    return render_template(
+        "index.html",
+        result=result,
+        recent_runs=recent_runs(),
+        default_mode=DEFAULT_IMAGE_MODE,
+    )
+
+
+@app.route("/download/<path:subpath>")
+def download_file(subpath: str):
+    return send_from_directory(OUTPUT_PATH, subpath, as_attachment=True)
+
+
+@app.post("/share/<platform>")
+def share(platform: str):
+    run_folder = request.form.get("run_folder")
+    image_name = request.form.get("image_name")
+    if not run_folder or not image_name:
+        flash("Ungültige Anforderung.", "error")
+        return redirect(url_for("index"))
+
+    image_path = OUTPUT_PATH / run_folder / image_name
+    if not image_path.exists():
+        flash("Bild nicht gefunden.", "error")
+        return redirect(url_for("index"))
+
+    try:
+        if platform == "facebook":
+            vehicle_record = load_vehicle_record(OUTPUT_PATH / run_folder)
+            fb_result = upload_to_facebook(image_path, vehicle_record)
+            fb_payload = fb_result.get("response", {})
+            post_identifier = fb_payload.get("post_id") or fb_payload.get("id")
+            caption_preview = fb_result.get("caption", "")[:200]
+            flash(
+                f"Facebook Upload erfolgreich."
+                f"{f' Beitrag-ID: {post_identifier}.' if post_identifier else ''}"
+                f"{f' Caption: {caption_preview}' if caption_preview else ''}",
+                "success",
+            )
+        elif platform == "instagram":
+            vehicle_record = load_vehicle_record(OUTPUT_PATH / run_folder)
+            # Pass the local file path - upload_to_instagram will handle getting a public URL
+            ig_result = upload_to_instagram(image_path, vehicle_record)
+            caption_preview = ig_result.get("caption", "")[:200]
+            flash(
+                f"Instagram Upload erfolgreich."
+                f"{f' Caption: {caption_preview}' if caption_preview else ''}",
+                "success",
+            )
+        else:
+            flash("Unbekannte Plattform.", "error")
+    except Exception as exc:
+        flash(f"Upload fehlgeschlagen: {exc}", "error")
+
+    return redirect(url_for("index"))
+
+
+if __name__ == "__main__":
+    app.run(debug=True, port=int(os.environ.get("PORT", 5000)))
+

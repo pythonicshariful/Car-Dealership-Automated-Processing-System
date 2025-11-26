@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <title>Car Offer Automation</title>
+    <style>
+      body { font-family: Arial, sans-serif; background: #f5f7fb; margin: 0; padding: 0; color: #1f2a44; }
+      header { background: #162238; color: #fff; padding: 1.5rem 2rem; }
+      main { max-width: 960px; margin: 2rem auto; background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.08); }
+      h1 { margin: 0 0 0.25rem; }
+      h2 { margin-top: 2rem; }
+      form { display: grid; gap: 1rem; margin-top: 1.5rem; }
+      label { font-weight: 600; }
+      input[type="file"], select { padding: 0.5rem; border: 1px solid #cfd4e5; border-radius: 6px; }
+      button { background: #f5a623; border: none; color: #162238; padding: 0.9rem 1.2rem; font-size: 1rem; border-radius: 8px; cursor: pointer; font-weight: 700; }
+      .messages { margin-top: 1rem; }
+      .message { background: #21365c; color: #fff; padding: 0.8rem 1rem; border-radius: 6px; margin-bottom: 0.5rem; }
+      .message.error { background: #c0392b; }
+      .message.success { background: #27ae60; }
+      .card { border: 1px solid #e3e6f2; border-radius: 10px; padding: 1rem; margin-top: 1rem; }
+      ul { list-style: none; padding: 0; }
+      li { padding: 0.2rem 0; }
+      a { color: #21365c; text-decoration: none; font-weight: 600; }
+      a:hover { text-decoration: underline; }
+      .gallery { display: flex; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem; }
+      .gallery figure { margin: 0; width: 240px; background: #f4f6fc; border-radius: 10px; padding: 0.5rem; border: 1px solid #e3e6f2; }
+      .gallery img { width: 100%; border-radius: 6px; display: block; }
+      figcaption { font-size: 0.85rem; text-align: center; margin-top: 0.3rem; color: #425070; }
+      .json-view { background: #111c30; color: #e2e7f5; border-radius: 10px; padding: 1rem; font-family: "SFMono-Regular", Consolas, monospace; font-size: 0.9rem; overflow-x: auto; }
+      .share-buttons { display: flex; gap: 0.5rem; justify-content: center; margin-top: 0.5rem; }
+      .share-buttons form { margin: 0; }
+      .share-buttons button { background: #21365c; color: #fff; border: none; padding: 0.4rem 0.7rem; border-radius: 6px; font-size: 0.85rem; cursor: pointer; }
+      .share-buttons button.instagram { background: #d62976; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Car Offer Automation Suite</h1>
+      <p>Lade dein PDF hoch und wähle, wie die Social Assets erstellt werden sollen.</p>
+    </header>
+    <main>
+      <section>
+        <h2>Neues Angebot verarbeiten</h2>
+        <form method="post" enctype="multipart/form-data">
+          <div>
+            <label for="pdf">Fahrzeug-PDF</label>
+            <input type="file" id="pdf" name="pdf" accept="application/pdf" required>
+          </div>
+          <div>
+            <label for="image_mode">Bildgenerierung</label>
+            <select id="image_mode" name="image_mode">
+              <option value="template" {% if default_mode == "template" %}selected{% endif %}>Template (schnell & CI-sicher)</option>
+              <option value="api" {% if default_mode == "api" %}selected{% endif %}>Gemini Bild-API (kreativer)</option>
+            </select>
+          </div>
+          <button type="submit">Jetzt verarbeiten</button>
+        </form>
+        <div class="messages">
+          {% for message in get_flashed_messages(with_categories=True) %}
+            <div class="message {{ message[0] if message[0] != 'message' else '' }}">{{ message[1] }}</div>
+          {% endfor %}
+        </div>
+      </section>
+
+      {% if result %}
+      <section class="card">
+        <h2>Letzte Verarbeitung: {{ result.folder }}</h2>
+        {% if result.images %}
+          <div class="gallery">
+            {% for image in result.images %}
+              <figure>
+                <img src="{{ image.url }}" alt="{{ image.name }}">
+                <figcaption>{{ image.name }}</figcaption>
+                <div class="share-buttons">
+                  <form method="post" action="{{ url_for('share', platform='facebook') }}">
+                    <input type="hidden" name="run_folder" value="{{ image.folder }}">
+                    <input type="hidden" name="image_name" value="{{ image.name }}">
+                    <button type="submit">Upload Facebook</button>
+                  </form>
+                  <form method="post" action="{{ url_for('share', platform='instagram') }}">
+                    <input type="hidden" name="run_folder" value="{{ image.folder }}">
+                    <input type="hidden" name="image_name" value="{{ image.name }}">
+                    <button type="submit" class="instagram">Upload Instagram</button>
+                  </form>
+                </div>
+              </figure>
+            {% endfor %}
+          </div>
+        {% endif %}
+        {% if result.json_text %}
+          <h3>Extrahierte Daten</h3>
+          <pre class="json-view">{{ result.json_text }}</pre>
+        {% endif %}
+        <ul>
+          {% for file in result.files %}
+            <li><a href="{{ file.url }}">{{ file.name }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+
+      <section>
+        <h2>Verlauf</h2>
+        {% if recent_runs %}
+          {% for run in recent_runs %}
+            <div class="card">
+              <h3>{{ run.name }}</h3>
+              {% if run.images %}
+                <div class="gallery">
+                  {% for image in run.images %}
+                    <figure>
+                      <img src="{{ image.url }}" alt="{{ image.name }}">
+                      <figcaption>{{ image.name }}</figcaption>
+                      <div class="share-buttons">
+                        <form method="post" action="{{ url_for('share', platform='facebook') }}">
+                          <input type="hidden" name="run_folder" value="{{ image.folder }}">
+                          <input type="hidden" name="image_name" value="{{ image.name }}">
+                          <button type="submit">Upload Facebook</button>
+                        </form>
+                        <form method="post" action="{{ url_for('share', platform='instagram') }}">
+                          <input type="hidden" name="run_folder" value="{{ image.folder }}">
+                          <input type="hidden" name="image_name" value="{{ image.name }}">
+                          <button type="submit" class="instagram">Upload Instagram</button>
+                        </form>
+                      </div>
+                    </figure>
+                  {% endfor %}
+                </div>
+              {% endif %}
+              {% if run.json_text %}
+                <pre class="json-view">{{ run.json_text }}</pre>
+              {% endif %}
+              <ul>
+                {% for file in run.files %}
+                  <li><a href="{{ file.url }}">{{ file.name }}</a></li>
+                {% endfor %}
+              </ul>
+            </div>
+          {% endfor %}
+        {% else %}
+          <p>Noch keine Ergebnisse vorhanden.</p>
+        {% endif %}
+      </section>
+    </main>
+  </body>
+</html>
+
