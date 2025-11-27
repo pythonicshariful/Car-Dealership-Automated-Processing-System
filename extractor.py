@@ -6,6 +6,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from functools import lru_cache
 import shutil
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Literal
@@ -68,6 +69,27 @@ INCOMING_DIR = "incoming_pdfs"
 OUTPUT_DIR = "output"
 DEFAULT_IMAGE_MODE: ImageMode = "template"
 
+
+def _env_flag(name: str, default: str = "0") -> bool:
+    return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+RENDER_ENV_PRESENT = any(
+    key in os.environ for key in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL")
+)
+LIGHTWEIGHT_MODE = _env_flag("LIGHTWEIGHT_MODE", "1" if RENDER_ENV_PRESENT else "0")
+TEXT_MODEL_TIMEOUT = float(os.environ.get("GENAI_TEXT_TIMEOUT", "25"))
+MAX_PARALLEL_AI_TASKS = max(
+    1,
+    int(os.environ.get("MAX_PARALLEL_AI_TASKS", "1" if LIGHTWEIGHT_MODE else "3")),
+)
+ENABLE_VEHICLE_RENDER = _env_flag(
+    "ENABLE_VEHICLE_RENDER", "0" if LIGHTWEIGHT_MODE else "1"
+)
+WRITE_XLSX_EXPORT = not _env_flag(
+    "DISABLE_XLSX_EXPORT", "1" if LIGHTWEIGHT_MODE else "0"
+)
+
 BRAND = {
     "primary_bg": (27, 31, 42),
     "secondary_bg": (157, 36, 25),
@@ -79,7 +101,13 @@ BRAND = {
 }
 
 genai.configure(api_key=GEMINI_API_KEY)
+TEXT_MODEL = genai.GenerativeModel(MODEL_NAME)
 IMAGE_CLIENT = google_genai.Client(api_key=GEMINI_API_KEY)
+
+
+def _request_options(timeout: float | None = None) -> Dict[str, float]:
+    """Unify timeout handling for all Gemini text calls."""
+    return {"timeout": timeout or TEXT_MODEL_TIMEOUT}
 
 
 def _extract_json_block(text: str) -> str | None:
@@ -102,16 +130,17 @@ def ensure_directories(*paths: Iterable[os.PathLike | str]) -> None:
 
 def extract_vehicle_info(pdf_path: str) -> Dict[str, str] | None:
     """Send the PDF to Gemini and parse the structured JSON response."""
+    vehicle_info_text = ""
     try:
         with open(pdf_path, "rb") as pdf_file:
             pdf_bytes = pdf_file.read()
 
-        model = genai.GenerativeModel(MODEL_NAME)
-        response = model.generate_content(
+        response = TEXT_MODEL.generate_content(
             [
                 PROMPT_TEMPLATE,
                 {"mime_type": "application/pdf", "data": pdf_bytes},
-            ]
+            ],
+            request_options=_request_options(),
         )
 
         vehicle_info_text = (response.text or "").strip()
@@ -139,6 +168,7 @@ def sanitize_record(raw_record: Dict[str, str]) -> Dict[str, str]:
     return sanitized
 
 
+@lru_cache(maxsize=32)
 def _load_font(
     size: int, variant: Literal["regular", "bold", "italic", "bolditalic"] = "regular"
 ) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -489,8 +519,7 @@ def generate_brand_kit(record: Dict[str, str]) -> Dict[str, Any]:
         f"{json.dumps(record, ensure_ascii=False, indent=2)}"
     )
     try:
-        model = genai.GenerativeModel(MODEL_NAME)
-        response = model.generate_content(prompt)
+        response = TEXT_MODEL.generate_content(prompt, request_options=_request_options())
         json_block = _extract_json_block(response.text or "")
         if not json_block:
             raise ValueError("Fehlende JSON-Antwort.")
@@ -507,6 +536,9 @@ def generate_brand_kit(record: Dict[str, str]) -> Dict[str, Any]:
 
 
 def generate_vehicle_render(record: Dict[str, str], output_path: Path) -> Path | None:
+    if not ENABLE_VEHICLE_RENDER:
+        print("Vehicle render skipped (ENABLE_VEHICLE_RENDER=0).")
+        return None
     description = "\n".join(
         [
             f"Modell: {record['Model'] or 'Unbekannt'}",
@@ -616,8 +648,7 @@ def generate_offer_copy(record: Dict[str, str]) -> Dict[str, Any]:
         f"{formatted_data}"
     )
     try:
-        model = genai.GenerativeModel(MODEL_NAME)
-        response = model.generate_content(prompt)
+        response = TEXT_MODEL.generate_content(prompt, request_options=_request_options())
         json_block = _extract_json_block(response.text or "")
         if not json_block:
             raise ValueError("Keine JSON-Antwort erhalten.")
@@ -1058,13 +1089,19 @@ def generate_landing_page(
 
 
 def persist_structured_data(record: Dict[str, str], run_dir: Path) -> None:
-    excel_path = run_dir / "vehicle_info.xlsx"
     json_path = run_dir / "vehicle_info.json"
-    df = pd.DataFrame([record])
-    df.to_excel(excel_path, index=False)
     with open(json_path, "w", encoding="utf-8") as json_file:
         json.dump(record, json_file, ensure_ascii=False, indent=2)
-    print(f"Wrote structured data to {excel_path} and {json_path}")
+    print(f"Wrote structured data to {json_path}")
+
+    if not WRITE_XLSX_EXPORT:
+        print("Skipping XLSX export (WRITE_XLSX_EXPORT=0).")
+        return
+
+    excel_path = run_dir / "vehicle_info.xlsx"
+    df = pd.DataFrame([record])
+    df.to_excel(excel_path, index=False)
+    print(f"Wrote XLSX data to {excel_path}")
 
 
 def persist_brand_kit(brand_kit: Dict[str, Any], run_dir: Path) -> Path:
@@ -1083,7 +1120,11 @@ def generate_social_assets(
     brand_logo_path: Path | None,
     vehicle_image_path: Path | None,
 ) -> None:
-    if image_mode == "api":
+    effective_mode: ImageMode = "template" if LIGHTWEIGHT_MODE else image_mode
+    if LIGHTWEIGHT_MODE and image_mode == "api":
+        print("LIGHTWEIGHT_MODE active – falling back to template social assets.")
+
+    if effective_mode == "api":
         generate_social_image_via_api(
             record,
             INSTAGRAM_SIZE,
@@ -1146,7 +1187,8 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
     vehicle_image_path = None
     ai_copy = _default_offer_copy()
 
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    ai_workers = max(1, min(3, MAX_PARALLEL_AI_TASKS))
+    with ThreadPoolExecutor(max_workers=ai_workers) as executor:
         future_brand = executor.submit(generate_brand_kit, record)
         future_render = executor.submit(generate_vehicle_render, record, run_dir / "vehicle_render.jpg")
         future_copy = executor.submit(generate_offer_copy, record)
@@ -1178,9 +1220,8 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
         vehicle_image_path,
     )
 
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        executor.submit(
-            generate_social_assets,
+    if LIGHTWEIGHT_MODE:
+        generate_social_assets(
             record,
             run_dir,
             image_mode,
@@ -1188,8 +1229,7 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
             brand_logo_path,
             vehicle_image_path,
         )
-        executor.submit(
-            generate_offer_pdf,
+        generate_offer_pdf(
             record,
             run_dir / "customer_offer.pdf",
             brand_kit,
@@ -1198,6 +1238,31 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
             ai_copy,
             landing_page_path,
         )
+    else:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(
+                    generate_social_assets,
+                    record,
+                    run_dir,
+                    image_mode,
+                    brand_kit,
+                    brand_logo_path,
+                    vehicle_image_path,
+                ),
+                executor.submit(
+                    generate_offer_pdf,
+                    record,
+                    run_dir / "customer_offer.pdf",
+                    brand_kit,
+                    brand_logo_path,
+                    vehicle_image_path,
+                    ai_copy,
+                    landing_page_path,
+                ),
+            ]
+            for future in as_completed(futures):
+                future.result()
 
     return run_dir
 
