@@ -138,12 +138,23 @@ def sanitize_record(raw_record: Dict[str, str]) -> Dict[str, str]:
     return sanitized
 
 
-def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    """Try to load a truetype font; fall back to default if unavailable."""
-    try:
-        return ImageFont.truetype("arial.ttf", size)
-    except OSError:
-        return ImageFont.load_default()
+def _load_font(
+    size: int, variant: Literal["regular", "bold", "italic", "bolditalic"] = "regular"
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Try to load a truetype font variant; fall back to default if unavailable."""
+
+    font_candidates = {
+        "regular": ["arial.ttf", "Arial.ttf"],
+        "bold": ["arialbd.ttf", "Arial Bold.ttf", "arial.ttf"],
+        "italic": ["ariali.ttf", "Arial Italic.ttf", "arial.ttf"],
+        "bolditalic": ["arialbi.ttf", "Arial Bold Italic.ttf", "arial.ttf"],
+    }
+    for font_name in font_candidates.get(variant, []):
+        try:
+            return ImageFont.truetype(font_name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
 
 
 def _draw_brand_logo(draw: ImageDraw.ImageDraw, brand_logo_path: Path | None, brand_kit: Dict[str, Any]) -> None:
@@ -305,7 +316,9 @@ def generate_social_image_template(
             centered_y = (footer_height - new_logo_size[1]) // 2
             footer_img.paste(logo, (centered_x, centered_y), logo)
         except Exception:
-            footer_brand_font = _load_font(34 if size[0] >= 1080 else 28)
+            footer_brand_font = _load_font(
+                34 if size[0] >= 1080 else 28, variant="bold"
+            )
             text_bbox = footer_draw.textbbox((0, 0), brand_name, font=footer_brand_font)
             text_width = text_bbox[2] - text_bbox[0]
             text_x = (size[0] - text_width) // 2
@@ -314,7 +327,7 @@ def generate_social_image_template(
                 (text_x, text_y), brand_name, font=footer_brand_font, fill=(255, 255, 255, 240)
             )
     else:
-        footer_brand_font = _load_font(34 if size[0] >= 1080 else 28)
+        footer_brand_font = _load_font(34 if size[0] >= 1080 else 28, variant="bold")
         text_bbox = footer_draw.textbbox((0, 0), brand_name, font=footer_brand_font)
         text_width = text_bbox[2] - text_bbox[0]
         text_x = (size[0] - text_width) // 2
@@ -567,14 +580,19 @@ def _apply_brand_overlay(image_path: Path, brand_kit: Dict[str, Any], brand_logo
         draw.rectangle([0, height - bar_height, int(width * 0.12), height], fill=(*accent, 235))
         brand_name = brand_kit.get("brand_name", "Autohaus")
         tagline = brand_kit.get("tagline", "")
-        font_big = _load_font(int(width * 0.04))
-        font_small = _load_font(int(width * 0.022))
-        draw.text((int(width * 0.14), height - bar_height + 20), brand_name, font=font_big, fill=(255, 255, 255))
+        brand_font = _load_font(int(width * 0.04), variant="bold")
+        tagline_font = _load_font(int(width * 0.022), variant="italic")
+        draw.text(
+            (int(width * 0.14), height - bar_height + 20),
+            brand_name,
+            font=brand_font,
+            fill=(255, 255, 255),
+        )
         if tagline:
             draw.text(
                 (int(width * 0.14), height - bar_height + 60),
                 tagline,
-                font=font_small,
+                font=tagline_font,
                 fill=(220, 225, 235),
             )
         if brand_logo_path and Path(brand_logo_path).exists():
