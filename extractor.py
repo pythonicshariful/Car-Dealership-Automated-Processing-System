@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 import shutil
 from pathlib import Path
@@ -1126,6 +1127,7 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
         print(f"⚠️  PDF not found at {pdf_path}")
         return None
 
+    # 1. Extract data (Sequential, fast-ish)
     raw_record = extract_vehicle_info(str(pdf_path))
     if not raw_record:
         print("No data extracted; skipping asset generation.")
@@ -1137,11 +1139,36 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
     ensure_directories(run_dir)
 
     persist_structured_data(record, run_dir)
-    brand_kit = generate_brand_kit(record)
-    persist_brand_kit(brand_kit, run_dir)
-    brand_logo_path = resolve_brand_logo(brand_kit, run_dir)
-    vehicle_image_path = generate_vehicle_render(record, run_dir / "vehicle_render.jpg")
-    ai_copy = generate_offer_copy(record)
+
+    # 2. Parallelize independent AI tasks
+    brand_kit = _default_brand_kit()
+    brand_logo_path = None
+    vehicle_image_path = None
+    ai_copy = _default_offer_copy()
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        future_brand = executor.submit(generate_brand_kit, record)
+        future_render = executor.submit(generate_vehicle_render, record, run_dir / "vehicle_render.jpg")
+        future_copy = executor.submit(generate_offer_copy, record)
+
+        try:
+            brand_kit = future_brand.result()
+            persist_brand_kit(brand_kit, run_dir)
+            brand_logo_path = resolve_brand_logo(brand_kit, run_dir)
+        except Exception as e:
+            print(f"Error in brand kit generation: {e}")
+
+        try:
+            vehicle_image_path = future_render.result()
+        except Exception as e:
+            print(f"Error in vehicle render: {e}")
+
+        try:
+            ai_copy = future_copy.result()
+        except Exception as e:
+            print(f"Error in offer copy generation: {e}")
+
+    # 3. Dependent tasks
     landing_page_path = generate_landing_page(
         record,
         run_dir,
@@ -1150,23 +1177,27 @@ def process_pdf_file(pdf_path: str, output_dir: Path = Path(OUTPUT_DIR), image_m
         brand_logo_path,
         vehicle_image_path,
     )
-    generate_social_assets(
-        record,
-        run_dir,
-        image_mode=image_mode,
-        brand_kit=brand_kit,
-        brand_logo_path=brand_logo_path,
-        vehicle_image_path=vehicle_image_path,
-    )
-    generate_offer_pdf(
-        record,
-        run_dir / "customer_offer.pdf",
-        brand_kit=brand_kit,
-        brand_logo_path=brand_logo_path,
-        vehicle_image_path=vehicle_image_path,
-        ai_copy=ai_copy,
-        landing_page_path=landing_page_path,
-    )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        executor.submit(
+            generate_social_assets,
+            record,
+            run_dir,
+            image_mode,
+            brand_kit,
+            brand_logo_path,
+            vehicle_image_path,
+        )
+        executor.submit(
+            generate_offer_pdf,
+            record,
+            run_dir / "customer_offer.pdf",
+            brand_kit,
+            brand_logo_path,
+            vehicle_image_path,
+            ai_copy,
+            landing_page_path,
+        )
 
     return run_dir
 
