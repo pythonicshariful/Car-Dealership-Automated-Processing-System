@@ -68,22 +68,6 @@ FACEBOOK_SIZE = (1200, 628)
 INCOMING_DIR = "incoming_pdfs"
 OUTPUT_DIR = "output"
 DEFAULT_IMAGE_MODE: ImageMode = "template"
-
-
-def _env_flag(name: str, default: str = "0") -> bool:
-    return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
-
-
-RENDER_ENV_PRESENT = any(
-    key in os.environ for key in ("RENDER", "RENDER_SERVICE_ID", "RENDER_EXTERNAL_URL")
-)
-LIGHTWEIGHT_MODE = _env_flag("LIGHTWEIGHT_MODE", "1" if RENDER_ENV_PRESENT else "0")
-TEXT_MODEL_TIMEOUT = float(os.environ.get("GENAI_TEXT_TIMEOUT", "25"))
-MAX_PARALLEL_AI_TASKS = max(
-    1,
-    int(os.environ.get("MAX_PARALLEL_AI_TASKS", "1" if LIGHTWEIGHT_MODE else "3")),
-)
-ENABLE_VEHICLE_RENDER = _env_flag(
     "ENABLE_VEHICLE_RENDER", "0" if LIGHTWEIGHT_MODE else "1"
 )
 WRITE_XLSX_EXPORT = not _env_flag(
