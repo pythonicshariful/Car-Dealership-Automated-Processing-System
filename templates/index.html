@@ -142,6 +142,39 @@
         {% endif %}
       </section>
     </main>
+    {% if processing and job_id %}
+    <script>
+      const jobId = "{{ job_id }}";
+      const checkInterval = 2000; // Check every 2 seconds
+      
+      function checkJobStatus() {
+        fetch(`/job_status/${jobId}`)
+          .then(response => response.json())
+          .then(data => {
+            if (data.status === 'finished') {
+              // Redirect to show results
+              window.location.href = `/?job_id=${jobId}`;
+            } else if (data.status === 'failed') {
+              alert('Verarbeitung fehlgeschlagen: ' + (data.error || 'Unbekannter Fehler'));
+              window.location.href = '/';
+            } else if (data.status === 'processing') {
+              // Continue polling
+              setTimeout(checkJobStatus, checkInterval);
+            } else {
+              // Error or unknown status
+              setTimeout(checkJobStatus, checkInterval);
+            }
+          })
+          .catch(error => {
+            console.error('Error checking job status:', error);
+            setTimeout(checkJobStatus, checkInterval);
+          });
+      }
+      
+      // Start polling
+      setTimeout(checkJobStatus, checkInterval);
+    </script>
+    {% endif %}
   </body>
 </html>
 

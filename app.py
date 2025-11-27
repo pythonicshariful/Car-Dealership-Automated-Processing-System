@@ -6,6 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Tuple
 
+import redis
+from rq import Queue
+from rq.job import Job
 from flask import (
     Flask,
     flash,
@@ -14,6 +17,7 @@ from flask import (
     request,
     send_from_directory,
     url_for,
+    jsonify,
 )
 from werkzeug.utils import secure_filename
 
@@ -36,6 +40,11 @@ ensure_directories(UPLOAD_DIR, OUTPUT_PATH)
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY", "dev-secret")
 app.config["UPLOAD_FOLDER"] = str(UPLOAD_DIR)
+
+# Redis and RQ setup
+redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379")
+redis_conn = redis.from_url(redis_url)
+queue = Queue(connection=redis_conn)
 
 
 def allowed_file(filename: str) -> bool:
@@ -105,6 +114,26 @@ def recent_runs(limit: int = 5) -> List[dict]:
 @app.route("/", methods=["GET", "POST"])
 def index():
     result = None
+    job_id = request.args.get("job_id")
+    
+    # Check if we're displaying results from a completed job
+    if job_id:
+        try:
+            job = Job.fetch(job_id, connection=redis_conn)
+            if job.is_finished and job.result:
+                run_dir = Path(job.result)
+                if run_dir.exists():
+                    files = build_file_links(run_dir)
+                    result = {
+                        "folder": run_dir.name,
+                        "files": files,
+                        "images": [link for link in files if link["is_image"]],
+                        "json_text": load_json_text(run_dir),
+                    }
+                    flash("Verarbeitung abgeschlossen!")
+        except Exception:
+            pass
+    
     if request.method == "POST":
         pdf = request.files.get("pdf")
         image_mode = request.form.get("image_mode", DEFAULT_IMAGE_MODE)
@@ -120,18 +149,23 @@ def index():
         target_path = UPLOAD_DIR / filename
         pdf.save(target_path)
 
-        run_dir = process_pdf_file(str(target_path), image_mode=image_mode)  # type: ignore[arg-type]
-        if run_dir:
-            files = build_file_links(run_dir)
-            result = {
-                "folder": run_dir.name,
-                "files": files,
-                "images": [link for link in files if link["is_image"]],
-                "json_text": load_json_text(run_dir),
-            }
-            flash("Verarbeitung abgeschlossen!")
-        else:
-            flash("Verarbeitung fehlgeschlagen. Siehe Logs für Details.", "error")
+        # Enqueue the job instead of processing synchronously
+        job = queue.enqueue(
+            process_pdf_file,
+            str(target_path),
+            image_mode=image_mode,
+            job_timeout="10m"
+        )
+        
+        flash("PDF wird verarbeitet... Die Seite wird automatisch aktualisiert.", "info")
+        return render_template(
+            "index.html",
+            result=None,
+            recent_runs=recent_runs(),
+            default_mode=DEFAULT_IMAGE_MODE,
+            job_id=job.id,
+            processing=True,
+        )
 
     return render_template(
         "index.html",
@@ -139,6 +173,33 @@ def index():
         recent_runs=recent_runs(),
         default_mode=DEFAULT_IMAGE_MODE,
     )
+
+
+@app.route("/job_status/<job_id>")
+def job_status(job_id: str):
+    try:
+        job = Job.fetch(job_id, connection=redis_conn)
+        
+        if job.is_finished:
+            run_dir = Path(job.result) if job.result else None
+            if run_dir and run_dir.exists():
+                files = build_file_links(run_dir)
+                return jsonify({
+                    "status": "finished",
+                    "result": {
+                        "folder": run_dir.name,
+                        "files": files,
+                        "images": [link for link in files if link["is_image"]],
+                    }
+                })
+            else:
+                return jsonify({"status": "finished", "result": None, "error": "No output generated"})
+        elif job.is_failed:
+            return jsonify({"status": "failed", "error": str(job.exc_info)})
+        else:
+            return jsonify({"status": "processing"})
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e)})
 
 
 @app.route("/download/<path:subpath>")
