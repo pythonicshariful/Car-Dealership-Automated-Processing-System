@@ -43,8 +43,21 @@ app.config["UPLOAD_FOLDER"] = str(UPLOAD_DIR)
 
 # Redis and RQ setup
 redis_url = os.environ.get("REDIS_URL", "redis://localhost:6379")
-redis_conn = redis.from_url(redis_url)
-queue = Queue(connection=redis_conn)
+try:
+    redis_conn = redis.from_url(redis_url)
+    redis_conn.ping()  # Test connection
+    queue = Queue(connection=redis_conn)
+    print("✓ Redis connected successfully")
+except redis.exceptions.ConnectionError as e:
+    print("=" * 70)
+    print("ERROR: Redis connection failed!")
+    print(f"Attempted to connect to: {redis_url}")
+    print("=" * 70)
+    print("SOLUTION: Set the REDIS_URL environment variable")
+    print("See REDIS_SETUP.md for step-by-step instructions")
+    print("=" * 70)
+    redis_conn = None
+    queue = None
 
 
 def allowed_file(filename: str) -> bool:
@@ -149,7 +162,17 @@ def index():
         target_path = UPLOAD_DIR / filename
         pdf.save(target_path)
 
-        # Enqueue the job instead of processing synchronously
+        # Check if Redis is available - REQUIRED for background processing
+        if queue is None or redis_conn is None:
+            flash(
+                "FEHLER: Redis ist nicht konfiguriert. "
+                "Bitte REDIS_URL Umgebungsvariable setzen. "
+                "Siehe REDIS_SETUP.md für Anleitung.",
+                "error"
+            )
+            return redirect(request.url)
+
+        # Enqueue the job for background processing
         job = queue.enqueue(
             process_pdf_file,
             str(target_path),
