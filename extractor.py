@@ -259,73 +259,71 @@ def generate_social_image_template(
         draw.text((grid_x, block_y), label.upper(), font=small_font, fill=(200, 205, 220))
         draw.text((grid_x, block_y + 32), value, font=body_font, fill=(255, 255, 255))
 
-    # Footer - Professional redesign
-    footer_height = int(size[1] * 0.15)  # 15% of image height
+    # Footer - clean single-logo strip
+    footer_height = int(size[1] * 0.13)
     footer_y = size[1] - footer_height
-    
-    # Main footer background with subtle gradient effect
-    footer_bg = (15, 23, 38)
-    draw.rectangle([0, footer_y, size[0], size[1]], fill=footer_bg)
-    
-    # Accent section on the left (wider and more prominent)
-    accent_width = int(size[0] * 0.18)  # 18% of width
-    draw.rectangle([0, footer_y, accent_width, size[1]], fill=accent)
-    
-    # Subtle separator line between accent and content
-    draw.line([(accent_width, footer_y), (accent_width, size[1])], fill=(40, 48, 63), width=1)
-    
-    # Brand logo in footer (if available)
     brand_name = brand_kit.get("brand_name", "Autohaus")
-    tagline = brand_kit.get("tagline", "")
-    
+
+    footer_img = Image.new("RGBA", (size[0], footer_height))
+    footer_draw = ImageDraw.Draw(footer_img)
+
+    gradient_start = (12, 18, 28)
+    gradient_end = (24, 34, 52)
+    for x in range(size[0]):
+        t = x / max(1, size[0] - 1)
+        color = tuple(
+            int(gradient_start[i] * (1 - t) + gradient_end[i] * t)
+            for i in range(3)
+        )
+        footer_draw.line([(x, 0), (x, footer_height)], fill=color)
+
+    accent_polygon = [
+        (int(size[0] * 0.55), 0),
+        (size[0], 0),
+        (size[0], footer_height),
+        (int(size[0] * 0.45), footer_height),
+    ]
+    footer_draw.polygon(accent_polygon, fill=(*accent, 90))
+    footer_draw.line([(0, 0), (size[0], 0)], fill=(255, 255, 255, 40), width=1)
+
+    logo_max_width = int(size[0] * 0.28)
+    logo_max_height = footer_height - 20
+    logo_x = (size[0] - logo_max_width) // 2
+    logo_y = (footer_height - logo_max_height) // 2
+
     if brand_logo_path and Path(brand_logo_path).exists():
         try:
             logo = Image.open(brand_logo_path).convert("RGBA")
-            logo_max_height = footer_height - 30
-            logo_max_width = accent_width - 30
-            scale = min(1.0, logo_max_width / logo.width, logo_max_height / logo.height)
+            scale = min(
+                1.0,
+                logo_max_width / max(1, logo.width),
+                logo_max_height / max(1, logo.height),
+            )
             new_logo_size = (int(logo.width * scale), int(logo.height * scale))
             logo = logo.resize(new_logo_size, Image.LANCZOS)
-            logo_x = (accent_width - new_logo_size[0]) // 2
-            logo_y = footer_y + (footer_height - new_logo_size[1]) // 2
-            image.paste(logo, (logo_x, logo_y), logo)
+            centered_x = (size[0] - new_logo_size[0]) // 2
+            centered_y = (footer_height - new_logo_size[1]) // 2
+            footer_img.paste(logo, (centered_x, centered_y), logo)
         except Exception:
-            # Fallback to text if logo fails
-            footer_brand_font = _load_font(32 if size[0] >= 1080 else 26)
-            text_bbox = draw.textbbox((0, 0), brand_name, font=footer_brand_font)
+            footer_brand_font = _load_font(34 if size[0] >= 1080 else 28)
+            text_bbox = footer_draw.textbbox((0, 0), brand_name, font=footer_brand_font)
             text_width = text_bbox[2] - text_bbox[0]
-            text_x = (accent_width - text_width) // 2
-            text_y = footer_y + (footer_height - 40) // 2
-            draw.text((text_x, text_y), brand_name, font=footer_brand_font, fill=(255, 255, 255))
+            text_x = (size[0] - text_width) // 2
+            text_y = (footer_height - 40) // 2
+            footer_draw.text(
+                (text_x, text_y), brand_name, font=footer_brand_font, fill=(255, 255, 255, 240)
+            )
     else:
-        # Text-based brand name in accent section
-        footer_brand_font = _load_font(32 if size[0] >= 1080 else 26)
-        text_bbox = draw.textbbox((0, 0), brand_name, font=footer_brand_font)
+        footer_brand_font = _load_font(34 if size[0] >= 1080 else 28)
+        text_bbox = footer_draw.textbbox((0, 0), brand_name, font=footer_brand_font)
         text_width = text_bbox[2] - text_bbox[0]
-        text_x = (accent_width - text_width) // 2
-        text_y = footer_y + (footer_height - 40) // 2
-        draw.text((text_x, text_y), brand_name, font=footer_brand_font, fill=(255, 255, 255))
-    
-    # Main content area (right side of footer)
-    content_x = accent_width + 40
-    content_y = footer_y + 25
-    
-    # Brand name (large, prominent)
-    footer_title_font = _load_font(42 if size[0] >= 1080 else 36)
-    draw.text((content_x, content_y), brand_name, font=footer_title_font, fill=(255, 255, 255))
-    
-    # Tagline (if available)
-    if tagline:
-        footer_tagline_font = _load_font(24 if size[0] >= 1080 else 20)
-        tagline_y = content_y + 45
-        draw.text((content_x, tagline_y), tagline, font=footer_tagline_font, fill=(200, 205, 220))
-    
-    # Contact/CTA information (bottom of footer)
-    cta_y = footer_y + footer_height - 45
-    cta_font = _load_font(20 if size[0] >= 1080 else 18)
-    salesperson = record.get('Salesperson', 'Ihr Verkaufsteam')
-    cta_text = f"Berater: {salesperson} • Jetzt Termin sichern"
-    draw.text((content_x, cta_y), cta_text, font=cta_font, fill=(180, 185, 200))
+        text_x = (size[0] - text_width) // 2
+        text_y = (footer_height - 40) // 2
+        footer_draw.text(
+            (text_x, text_y), brand_name, font=footer_brand_font, fill=(255, 255, 255, 240)
+        )
+
+    image.paste(footer_img, (0, footer_y), footer_img)
 
     image.save(output_path, format="JPEG")
     print(f"Generated social asset at {output_path}")
