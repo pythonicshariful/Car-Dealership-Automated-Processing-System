@@ -21,7 +21,7 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
-config.py
+
 
 # Virtual Environment
 venv/
@@ -145,6 +145,10 @@ dmypy.json
 
 # Debug
 debug_config.py
+
+
+
+
 
 # Test files (optional - uncomment if you want to ignore test PDFs)
 # *.pdf
