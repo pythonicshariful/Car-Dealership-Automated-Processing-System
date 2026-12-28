@@ -1,0 +1,17 @@
+# Secrets / local configuration — never commit real keys or tokens
+config.py
+.env
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Runtime data (uploaded PDFs and generated assets)
+uploads/
+output/
+incoming_pdfs/
+*.log
+
+!uploads/.gitkeep
+!output/.gitkeep

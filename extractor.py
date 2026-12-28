@@ -21,7 +21,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
-from config import GEMINI_API_KEY  # <-- store your Gemini API key in config.py
+from settings import GEMINI_API_KEY
 
 ImageMode = Literal["template", "api"]
 
@@ -68,11 +68,23 @@ FACEBOOK_SIZE = (1200, 628)
 INCOMING_DIR = "incoming_pdfs"
 OUTPUT_DIR = "output"
 DEFAULT_IMAGE_MODE: ImageMode = "template"
+
+
+def _env_flag(name: str, default: str = "0") -> bool:
+    return os.environ.get(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+# Lightweight mode skips the AI vehicle render / XLSX export and forces
+# template-based social assets (useful on small/free-tier hosts).
+LIGHTWEIGHT_MODE = _env_flag("LIGHTWEIGHT_MODE", "0")
+ENABLE_VEHICLE_RENDER = _env_flag(
     "ENABLE_VEHICLE_RENDER", "0" if LIGHTWEIGHT_MODE else "1"
 )
 WRITE_XLSX_EXPORT = not _env_flag(
     "DISABLE_XLSX_EXPORT", "1" if LIGHTWEIGHT_MODE else "0"
 )
+TEXT_MODEL_TIMEOUT = float(os.environ.get("TEXT_MODEL_TIMEOUT", "120"))
+MAX_PARALLEL_AI_TASKS = int(os.environ.get("MAX_PARALLEL_AI_TASKS", "3"))
 
 BRAND = {
     "primary_bg": (27, 31, 42),
@@ -84,9 +96,32 @@ BRAND = {
     "logo": (200, 200, 200),
 }
 
-genai.configure(api_key=GEMINI_API_KEY)
-TEXT_MODEL = genai.GenerativeModel(MODEL_NAME)
-IMAGE_CLIENT = google_genai.Client(api_key=GEMINI_API_KEY)
+_TEXT_MODEL = None
+_IMAGE_CLIENT = None
+
+
+def _require_api_key() -> str:
+    if not GEMINI_API_KEY:
+        raise RuntimeError(
+            "GEMINI_API_KEY is not set. Export it as an environment variable "
+            "(see config.py.example) before processing PDFs."
+        )
+    return GEMINI_API_KEY
+
+
+def _text_model():
+    global _TEXT_MODEL
+    if _TEXT_MODEL is None:
+        genai.configure(api_key=_require_api_key())
+        _TEXT_MODEL = genai.GenerativeModel(MODEL_NAME)
+    return _TEXT_MODEL
+
+
+def _image_client():
+    global _IMAGE_CLIENT
+    if _IMAGE_CLIENT is None:
+        _IMAGE_CLIENT = google_genai.Client(api_key=_require_api_key())
+    return _IMAGE_CLIENT
 
 
 def _request_options(timeout: float | None = None) -> Dict[str, float]:
@@ -119,7 +154,7 @@ def extract_vehicle_info(pdf_path: str) -> Dict[str, str] | None:
         with open(pdf_path, "rb") as pdf_file:
             pdf_bytes = pdf_file.read()
 
-        response = TEXT_MODEL.generate_content(
+        response = _text_model().generate_content(
             [
                 PROMPT_TEMPLATE,
                 {"mime_type": "application/pdf", "data": pdf_bytes},
@@ -390,7 +425,7 @@ def generate_social_image_via_api(
 ) -> None:
     prompt = build_api_prompt(record, channel)
     try:
-        response = IMAGE_CLIENT.models.generate_images(
+        response = _image_client().models.generate_images(
             model=IMAGE_API_MODEL,
             prompt=prompt,
             config=genai_types.GenerateImagesConfig(
@@ -503,7 +538,7 @@ def generate_brand_kit(record: Dict[str, str]) -> Dict[str, Any]:
         f"{json.dumps(record, ensure_ascii=False, indent=2)}"
     )
     try:
-        response = TEXT_MODEL.generate_content(prompt, request_options=_request_options())
+        response = _text_model().generate_content(prompt, request_options=_request_options())
         json_block = _extract_json_block(response.text or "")
         if not json_block:
             raise ValueError("Fehlende JSON-Antwort.")
@@ -537,7 +572,7 @@ def generate_vehicle_render(record: Dict[str, str], output_path: Path) -> Path |
         f"\n{description}"
     )
     try:
-        response = IMAGE_CLIENT.models.generate_images(
+        response = _image_client().models.generate_images(
             model=IMAGE_API_MODEL,
             prompt=prompt,
             config=genai_types.GenerateImagesConfig(number_of_images=1, aspect_ratio="4:3"),
@@ -632,7 +667,7 @@ def generate_offer_copy(record: Dict[str, str]) -> Dict[str, Any]:
         f"{formatted_data}"
     )
     try:
-        response = TEXT_MODEL.generate_content(prompt, request_options=_request_options())
+        response = _text_model().generate_content(prompt, request_options=_request_options())
         json_block = _extract_json_block(response.text or "")
         if not json_block:
             raise ValueError("Keine JSON-Antwort erhalten.")

@@ -5,7 +5,15 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: bash start.sh
     envVars:
-      - key: REDIS_URL
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FACEBOOK_PAGE_ID
+        sync: false
+      - key: FACEBOOK_ACCESS_TOKEN
+        sync: false
+      - key: INSTAGRAM_BUSINESS_ID
+        sync: false
+      - key: INSTAGRAM_ACCESS_TOKEN
         sync: false
       - key: FLASK_SECRET_KEY
         generateValue: true

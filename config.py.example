@@ -1,18 +1,23 @@
-# Google Gemini API Key
-# Get your API key from: https://makersuite.google.com/app/apikey
-GEMINI_API_KEY = "your-gemini-api-key-here"
-
-# Facebook Page Configuration
-# Get these from: https://developers.facebook.com/
+# Configuration example — placeholders only, never commit real values.
+#
+# Preferred: set these as environment variables (or in a gitignored .env
+# file next to settings.py):
+#
+#   GEMINI_API_KEY=your-gemini-api-key
+#   FACEBOOK_PAGE_ID=your-facebook-page-id
+#   FACEBOOK_ACCESS_TOKEN=your-facebook-page-access-token
+#   INSTAGRAM_BUSINESS_ID=your-instagram-business-id
+#   INSTAGRAM_ACCESS_TOKEN=your-instagram-access-token
+#   FLASK_SECRET_KEY=change-me
+#
+# Optional tuning:
+#   LIGHTWEIGHT_MODE=0            # 1 = skip AI render/XLSX, template assets
+#   TEXT_MODEL_TIMEOUT=120        # seconds per Gemini text call
+#   MAX_PARALLEL_AI_TASKS=3
+#
+# Alternatively copy this file to config.py (gitignored) and fill in:
+GEMINI_API_KEY = "your-gemini-api-key"
 page_id = "your-facebook-page-id"
-access_token = "your-facebook-access-token"
-
-# Instagram Graph API Configuration
-# Instagram Business / Creator Account ID (ig-user-id)
-# Get this from: https://developers.facebook.com/docs/instagram-api/
+access_token = "your-facebook-page-access-token"
 instagram_business_id = "your-instagram-business-id"
-
-# Access Token mit instagram_content_publish Berechtigung
-# You can use the same token as Facebook access_token if it has the right permissions
 instagram_access_token = "your-instagram-access-token"
-

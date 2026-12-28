@@ -7,12 +7,17 @@ from typing import Any, Dict, List
 import google.generativeai as genai
 import requests
 
-import config
+from settings import (
+    FACEBOOK_ACCESS_TOKEN,
+    FACEBOOK_PAGE_ID,
+    GEMINI_API_KEY,
+    INSTAGRAM_ACCESS_TOKEN,
+    INSTAGRAM_BUSINESS_ID,
+)
 
 MODEL_NAME = "gemini-2.5-flash"
 DEFAULT_CAPTION = "🚗 Entdecke jetzt unser neuestes Fahrzeughighlight! #Autohaus #PremiumCars #SofortVerfügbar"
 
-genai.configure(api_key=config.GEMINI_API_KEY)
 
 
 def _serialize_record(record: Dict[str, str] | None) -> str:
@@ -48,6 +53,9 @@ def generate_social_caption(record: Dict[str, str] | None) -> str:
     )
 
     try:
+        if not GEMINI_API_KEY:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        genai.configure(api_key=GEMINI_API_KEY)
         model = genai.GenerativeModel(MODEL_NAME)
         response = model.generate_content(prompt)
         json_block = _extract_json_block(response.text or "")
@@ -67,8 +75,8 @@ def generate_social_caption(record: Dict[str, str] | None) -> str:
 def upload_to_facebook(
     image_path: Path, record: Dict[str, str] | None = None
 ) -> Dict[str, Any]:
-    page_id = config.page_id
-    access_token = config.access_token
+    page_id = FACEBOOK_PAGE_ID
+    access_token = FACEBOOK_ACCESS_TOKEN
     caption = generate_social_caption(record)
 
     url = f"https://graph.facebook.com/v19.0/{page_id}/photos"
@@ -101,8 +109,8 @@ def _get_public_image_url_from_facebook(image_path: Path) -> str:
     Uploads image to Facebook (unpublished) to get a public URL that Instagram can access.
     Returns the public image URL.
     """
-    page_id = config.page_id
-    access_token = config.access_token
+    page_id = FACEBOOK_PAGE_ID
+    access_token = FACEBOOK_ACCESS_TOKEN
     
     # Upload to Facebook as unpublished
     url = f"https://graph.facebook.com/v19.0/{page_id}/photos"
@@ -178,11 +186,11 @@ def upload_to_instagram(
 
     # Use direct attribute access (like test.py) instead of getattr
     try:
-        ig_user_id = config.instagram_business_id
-        access_token = config.instagram_access_token
+        ig_user_id = INSTAGRAM_BUSINESS_ID
+        access_token = INSTAGRAM_ACCESS_TOKEN
     except AttributeError as e:
         raise RuntimeError(
-            f"Instagram-Konfiguration fehlt in config.py: {e}. "
+            "Instagram-Konfiguration fehlt (INSTAGRAM_BUSINESS_ID setzen). "
             "Bitte `instagram_business_id` und `instagram_access_token` setzen."
         )
 
@@ -203,25 +211,17 @@ def upload_to_instagram(
     else:
         raise TypeError(f"Ungültiger image_url Typ: {type(image_url)}")
 
-    # Debug: show which config module and values are actually loaded at runtime
-    print("[Instagram DEBUG] config module file:", getattr(config, "__file__", "?"))
-    print(
-        "[Instagram DEBUG] Using instagram_business_id=",
-        repr(ig_user_id),
-        " image_url=",
-        public_image_url,
-    )
 
     if not ig_user_id or ig_user_id == "YOUR_INSTAGRAM_BUSINESS_ID":
         raise RuntimeError(
             f"Ungültige Instagram Business ID: {repr(ig_user_id)}. "
-            "Bitte in config.py auf den echten Wert setzen (z.B. '17841474192070469')."
+            "Bitte INSTAGRAM_BUSINESS_ID als Umgebungsvariable setzen."
         )
     
     if not access_token or access_token == "YOUR_INSTAGRAM_ACCESS_TOKEN":
         raise RuntimeError(
             f"Ungültiger Instagram Access Token. "
-            "Bitte in config.py auf den echten Wert setzen."
+            "Bitte INSTAGRAM_ACCESS_TOKEN als Umgebungsvariable setzen."
         )
 
     caption = generate_social_caption(record)

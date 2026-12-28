@@ -1,66 +1,39 @@
-# Deployment Guide for Render
+# Deployment
 
-This guide explains how to deploy the Car Dealership Automation app with background worker support on Render.
+The app is a single synchronous Flask service — a PDF upload is processed
+in the request itself. No Redis, queue, or background worker is required.
 
-## Prerequisites
+## Render
 
-1. A Render account
-2. Your code pushed to a Git repository (GitHub, GitLab, etc.)
+`render.yaml` in this repo defines the web service:
 
-## Step 1: Create a Redis Instance
+- Build: `pip install -r requirements.txt`
+- Start: `bash start.sh` (gunicorn, 2 workers, 600s timeout for AI calls)
 
-1. Go to your Render dashboard
-2. Click **New** → **Redis**
-3. Choose the **Free** plan (or paid if needed)
-4. Give it a name (e.g., `car-automation-redis`)
-5. Click **Create Redis**
-6. Once created, copy the **Internal Redis URL** (it will look like `redis://red-xxxxx:6379`)
+Set these environment variables in the Render dashboard (never commit them):
 
-## Step 2: Deploy the Web Service
+| Variable | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Google Gemini / Imagen API access (required) |
+| `FACEBOOK_PAGE_ID` | Facebook Page to publish to (optional) |
+| `FACEBOOK_ACCESS_TOKEN` | Facebook Page access token (optional) |
+| `INSTAGRAM_BUSINESS_ID` | Instagram Business/Creator account ID (optional) |
+| `INSTAGRAM_ACCESS_TOKEN` | Instagram Graph API token (optional) |
+| `FLASK_SECRET_KEY` | Flask session secret |
 
-1. Go to your Render dashboard
-2. Click **New** → **Web Service**
-3. Connect your Git repository
-4. Configure the service:
-   - **Name**: `car-dealership-automation` (or your preferred name)
-   - **Environment**: `Python 3`
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `bash start.sh`
-   
-5. Add Environment Variables:
-   - Click **Add Environment Variable**
-   - Add `REDIS_URL` with the value from Step 1 (the Internal Redis URL)
-   - Add any other required environment variables (API keys, etc.)
+Optional tuning: `LIGHTWEIGHT_MODE=1` skips the AI vehicle render and XLSX
+export and forces template-based social assets, which helps on small
+free-tier instances. `TEXT_MODEL_TIMEOUT` (default 120s) and
+`MAX_PARALLEL_AI_TASKS` (default 3) control Gemini call behaviour.
 
-6. Click **Create Web Service**
+## Any other host
 
-## Step 3: Verify Deployment
+```bash
+pip install -r requirements.txt
+export GEMINI_API_KEY=...   # plus the optional variables above
+bash start.sh               # or: python app.py for local development
+```
 
-1. Wait for the deployment to complete
-2. Open your app URL
-3. Upload a test PDF
-4. You should see "PDF wird verarbeitet..." message
-5. The page will automatically refresh when processing is complete
-
-## How It Works
-
-- The `start.sh` script starts both the web server (gunicorn) and the worker (RQ) in the same service
-- When a PDF is uploaded, it's enqueued to Redis
-- The worker picks up the job and processes it in the background
-- The frontend polls the `/job_status/<job_id>` endpoint every 2 seconds
-- When complete, the page redirects to show the results
-
-## Troubleshooting
-
-### Worker not processing jobs
-- Check the logs for the worker process
-- Verify `REDIS_URL` is set correctly
-- Ensure Redis instance is running
-
-### Jobs timing out
-- Increase the `job_timeout` in `app.py` (currently set to 10 minutes)
-- Check if the PDF processing is failing
-
-### Redis connection errors
-- Verify the `REDIS_URL` environment variable
-- Ensure the Redis instance is in the same region as your web service for best performance
+Note: uploaded PDFs and generated assets are written to `uploads/` and
+`output/` on local disk, so use a host with a writable filesystem (or mount
+a persistent disk) if you need the outputs to survive restarts.
