@@ -66,6 +66,7 @@ extractor.py       AI pipeline: extraction, brand kit, assets, offer PDF, CLI
 social_publish.py  Facebook / Instagram publishing + AI captions
 settings.py        Environment-based configuration (no secrets in repo)
 templates/         Web UI template
+tests/             pytest suite (external APIs mocked)
 config.py.example  Configuration placeholders / env var documentation
 DEPLOYMENT.md      Deployment guide
 ```
@@ -113,6 +114,20 @@ Each run creates `output/<pdf>_<timestamp>/` containing `vehicle_info.json`,
 `vehicle_info.xlsx`, `brand_identity.json`, `facebook_post.jpg`,
 `instagram_post.jpg`, `customer_offer.pdf`, `landing_page.html` and, when
 enabled, the AI `vehicle_render.jpg` and brand logo.
+
+## Testing
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+python -m pytest tests/ -q
+```
+
+The pytest suite (32 tests) covers environment-based settings, the
+extractor's parsing/sanitising helpers, Flask upload/share route
+validation, and Facebook/Instagram publishing payloads and error handling.
+All external APIs (Gemini, Facebook, Instagram) are mocked, so the suite
+runs offline with no API keys. Live Gemini PDF processing and real social
+publishing are not covered by the automated tests.
 
 ## Status and limitations
 
