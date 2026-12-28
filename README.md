@@ -1,5 +1,7 @@
 # Car Dealership Automated Processing System
 
+[![CI](https://github.com/pythonicshariful/Car-Dealership-Automated-Processing-System/actions/workflows/ci.yml/badge.svg)](https://github.com/pythonicshariful/Car-Dealership-Automated-Processing-System/actions/workflows/ci.yml)
+
 An end-to-end AI automation product for a car dealership: upload a vehicle
 sales PDF and the system extracts the vehicle data with Google Gemini, then
 generates the marketing assets a salesperson would otherwise make by hand —
